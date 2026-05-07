@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#1a1a2e"/>
+  <rect x="20" y="20" width="1160" height="590" rx="16" fill="#16213e" stroke="#533483" stroke-width="2"/>
+  <text x="600" y="200" font-family="monospace" font-size="80" fill="#e94560" text-anchor="middle">🃏 Repo Royale</text>
+  <text x="600" y="300" font-family="monospace" font-size="36" fill="#a8b2d8" text-anchor="middle">Cards Forged by Commits</text>
+  <text x="600" y="400" font-family="monospace" font-size="24" fill="#64748b" text-anchor="middle">Dynamic NFTs on Base · Powered by CLAWD</text>
+  <text x="600" y="500" font-family="monospace" font-size="20" fill="#533483" text-anchor="middle">reproroyale.eth · Built with LeftClaw Services</text>
+</svg>

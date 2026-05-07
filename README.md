@@ -1,83 +1,54 @@
-# 🏗 Scaffold-ETH 2
+# Repo Royale: Cards Forged by Commits
 
-<h4 align="center">
-  <a href="https://docs.scaffoldeth.io">Documentation</a> |
-  <a href="https://scaffoldeth.io">Website</a>
-</h4>
+**Live URL:** https://bafybeig6bha4kzkxeahydy4fxm3nd4o3qe7tkovwzroya5hkynrmyjrydm.ipfs.community.bgipfs.com/
 
-🧪 An open-source, up-to-date toolkit for building decentralized applications (dapps) on the Ethereum blockchain. It's designed to make it easier for developers to create and deploy smart contracts and build user interfaces that interact with those contracts.
+Dynamic NFT trading cards where each 1-of-1 card represents a GitHub repository. Card art and stats are generated through a GitHub → AI → DALL-E pipeline and update every time someone pays CLAWD to refresh. Cards decay if their repo gets new commits and the owner doesn't refresh within 30 days, at which point anyone can claim ownership.
 
-> [!NOTE]
-> 🤖 Scaffold-ETH 2 is AI-ready! It has everything agents need to build on Ethereum. Check `.agents/`, `.claude/`, `.opencode` or `.cursor/` for more info.
+## Contracts on Base
 
-⚙️ Built using NextJS, RainbowKit, Foundry, Wagmi, Viem, and Typescript.
+| Contract | Address | Verified |
+|----------|---------|---------|
+| RepoRoyale (ERC-721) | [0xaF75A47345B6B67c94C44a0050959829d2BBD778](https://basescan.org/address/0xaF75A47345B6B67c94C44a0050959829d2BBD778) | ✅ |
 
-- ✅ **Contract Hot Reload**: Your frontend auto-adapts to your smart contract as you edit it.
-- 🪝 **[Custom hooks](https://docs.scaffoldeth.io/hooks/)**: Collection of React hooks wrapper around [wagmi](https://wagmi.sh/) to simplify interactions with smart contracts with typescript autocompletion.
-- 🧱 [**Components**](https://docs.scaffoldeth.io/components/): Collection of common web3 components to quickly build your frontend.
-- 🔥 **Burner Wallet & Local Faucet**: Quickly test your application with a burner wallet and local faucet.
-- 🔐 **Integration with Wallet Providers**: Connect to different wallet providers and interact with the Ethereum network.
+## Architecture
 
-![Debug Contracts tab](https://github.com/scaffold-eth/scaffold-eth-2/assets/55535804/b237af0c-5027-4849-a5c1-2e31495cccb1)
+**RepoRoyale.sol** — ERC-721 with dynamic metadata. Key mechanics:
+- **Mint:** Pay CLAWD fee (USD-pegged via Uniswap V3 TWAP). 50% burned, 50% to treasury.
+- **Refresh:** Anyone can refresh any card by paying the same CLAWD fee.
+- **Flag Stale:** Anyone can flag a card if the repo has new commits since last refresh.
+- **Claim:** If 30 days pass after a flag, anyone can claim ownership by paying the mint fee.
+- **Dynamic pricing:** Reads CLAWD/USDC pool 30-minute TWAP to compute CLAWD amount from a USD target.
 
-## Requirements
+**Oracle (out of scope — client deploys separately):** Val.town endpoint that calls GitHub REST API, generates card stats + image prompt via OpenAI, generates art via DALL-E, pins to IPFS, and returns a signed proof.
 
-Before you begin, you need to install the following tools:
+## Frontend Pages
 
-- [Node (>= v20.18.3)](https://nodejs.org/en/download/)
-- Yarn ([v1](https://classic.yarnpkg.com/en/docs/install/) or [v2+](https://yarnpkg.com/getting-started/install))
-- [Git](https://git-scm.com/downloads)
+- **/** — Gallery of all minted cards plus available repos
+- **/card** — Full card detail view with Refresh / Flag / Claim actions
+- **/my-cards** — Wallet-connected view of cards you own
+- **/how-it-works** — Plain-language explainer for non-crypto users
 
-## Quickstart
+## Client Actions Required
 
-To get started with Scaffold-ETH 2, follow the steps below:
+1. **Accept ownership:** Call `acceptOwnership()` on `RepoRoyale` from `0xc99f74bc7c065d8c51bd724da898d44f775a8a19`
+2. **Set oracle signer:** Call `setOracleSigner(valTownWalletAddress)` after deploying Val.town endpoint
+3. **Add repos:** Call `addRepo(repoId, "org/repo", originType)` for each curated repo
+4. **Set treasury:** Call `setTreasuryAddress(your_treasury_address)` if different from current owner
 
-1. Install dependencies if it was skipped in CLI:
+## Running Locally
 
-```
-cd my-dapp-example
+```bash
 yarn install
+yarn fork --network base   # Terminal 1
+yarn deploy                 # Terminal 2
+yarn start                  # Terminal 3 — http://localhost:3000
 ```
 
-2. Run a local network in the first terminal:
+## CLAWD Token
 
-```
-yarn chain
-```
+- Address on Base: `0x9f86dB9fc6f7c9408e8Fda3Ff8ce4e78ac7a6b07`
+- Used for all mint/refresh/claim fees; 50% burned to `0xdead`
 
-This command starts a local Ethereum network using Foundry. The network runs on your local machine and can be used for testing and development. You can customize the network configuration in `packages/foundry/foundry.toml`.
+## Out of Scope
 
-3. On a second terminal, deploy the test contract:
-
-```
-yarn deploy
-```
-
-This command deploys a test smart contract to the local network. The contract is located in `packages/foundry/contracts` and can be modified to suit your needs. The `yarn deploy` command uses the deploy script located in `packages/foundry/script` to deploy the contract to the network. You can also customize the deploy script.
-
-4. On a third terminal, start your NextJS app:
-
-```
-yarn start
-```
-
-Visit your app on: `http://localhost:3000`. You can interact with your smart contract using the `Debug Contracts` page. You can tweak the app config in `packages/nextjs/scaffold.config.ts`.
-
-Run smart contract test with `yarn foundry:test`
-
-- Edit your smart contracts in `packages/foundry/contracts`
-- Edit your frontend homepage at `packages/nextjs/app/page.tsx`. For guidance on [routing](https://nextjs.org/docs/app/building-your-application/routing/defining-routes) and configuring [pages/layouts](https://nextjs.org/docs/app/building-your-application/routing/pages-and-layouts) checkout the Next.js documentation.
-- Edit your deployment scripts in `packages/foundry/script`
-
-
-## Documentation
-
-Visit our [docs](https://docs.scaffoldeth.io) to learn how to start building with Scaffold-ETH 2.
-
-To know more about its features, check out our [website](https://scaffoldeth.io).
-
-## Contributing to Scaffold-ETH 2
-
-We welcome contributions to Scaffold-ETH 2!
-
-Please see [CONTRIBUTING.MD](https://github.com/scaffold-eth/scaffold-eth-2/blob/main/CONTRIBUTING.md) for more information and guidelines for contributing to Scaffold-ETH 2.
+See `NEXT_STEPS.md` for Val.town endpoint interface specification and production hardening checklist.

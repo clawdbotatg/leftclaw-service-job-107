@@ -21,7 +21,7 @@ const titleTemplate = "%s | Repo Royale";
 export const getMetadata = ({
   title,
   description,
-  imageRelativePath = "/og.png",
+  imageRelativePath = "/og.svg",
 }: {
   title: string;
   description: string;
