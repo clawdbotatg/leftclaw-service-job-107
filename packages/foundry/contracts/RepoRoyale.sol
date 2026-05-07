@@ -132,6 +132,8 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
     error InvalidTwapWindow();
     error InvalidMintTarget();
     error TokenDoesNotExist();
+    error InsufficientTwapHistory();
+    error FeeTooHigh();
 
     // ---------------------------------------------------------------------
     // Constructor
@@ -161,6 +163,12 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         treasuryAddress = _treasury;
         mintTargetUSD = _mintTargetUSD;
         twapWindow = 1800;
+
+        // Verify pool token ordering: token0 must be USDC, token1 must be CLAWD. The price math in
+        // _tickToClawdAmount assumes this ordering (USDC=token0 at 6-dec, CLAWD=token1 at 18-dec).
+        if (IUniswapV3Pool(_pool).token0() != _usdc || IUniswapV3Pool(_pool).token1() != _clawd) {
+            revert InvalidAddress();
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -224,6 +232,7 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         uint256 commitCount,
         uint256 nonce,
         uint256 expiry,
+        uint256 maxFee,
         bytes calldata signature
     ) external nonReentrant {
         if (block.timestamp > expiry) revert SignatureExpired();
@@ -234,9 +243,19 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         if (!r.active) revert RepoInactive();
         if (r.minted) revert RepoAlreadyMinted();
 
+        // Bind signature to msg.sender so an attacker can't front-run a victim's oracle-signed
+        // payload and steal the mint.
         bytes32 messageHash = keccak256(
             abi.encodePacked(
-                "RepoRoyale mint:", repoId, ipfsHash, commitCount, nonce, expiry, block.chainid, address(this)
+                "RepoRoyale mint:",
+                repoId,
+                ipfsHash,
+                commitCount,
+                nonce,
+                expiry,
+                msg.sender,
+                block.chainid,
+                address(this)
             )
         );
         _verifyOracleSignature(messageHash, signature);
@@ -262,12 +281,13 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         _mint(msg.sender, tokenId);
 
         // Interactions: collect fee last.
-        _collectClawdFee(msg.sender);
+        _checkAndCollectFee(msg.sender, maxFee);
 
         emit CardMinted(tokenId, repoId, msg.sender, commitCount, ipfsHash);
     }
 
-    /// @notice Refresh a card with a new commit count + metadata hash. Only the owner may call.
+    /// @notice Refresh a card with a new commit count + metadata hash. Anyone can call (not just owner).
+    /// @dev Paying the fee incentivises community members to keep cards up to date.
     function refresh(
         uint256 tokenId,
         bytes32 ipfsHash,
@@ -275,14 +295,15 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         uint8 engine,
         uint256 nonce,
         uint256 expiry,
+        uint256 maxFee,
         bytes calldata signature
     ) external nonReentrant {
         if (block.timestamp > expiry) revert SignatureExpired();
         if (usedNonces[msg.sender][nonce]) revert NonceAlreadyUsed();
         if (_ownerOf(tokenId) == address(0)) revert TokenDoesNotExist();
-        if (ownerOf(tokenId) != msg.sender) revert NotCardOwner();
 
         CardData storage c = cards[tokenId];
+        if (!repos[c.repoId].active) revert RepoInactive();
         if (newCommitCount <= c.storedCommitCount) revert CommitCountNotIncreased();
 
         bytes32 messageHash = keccak256(
@@ -294,6 +315,7 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
                 engine,
                 nonce,
                 expiry,
+                msg.sender,
                 block.chainid,
                 address(this)
             )
@@ -309,6 +331,9 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         c.lastRefreshTimestamp = block.timestamp;
         c.flaggedTimestamp = 0;
         c.flaggedBy = address(0);
+
+        // Interactions: collect fee last (CEI). Same 50/50 split as mint.
+        _checkAndCollectFee(msg.sender, maxFee);
 
         emit CardRefreshed(tokenId, msg.sender, newCommitCount, ipfsHash, engine);
     }
@@ -327,12 +352,20 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         if (_ownerOf(tokenId) == address(0)) revert TokenDoesNotExist();
 
         CardData storage c = cards[tokenId];
+        if (!repos[c.repoId].active) revert RepoInactive();
         if (c.flaggedTimestamp != 0) revert CardAlreadyFlagged();
         if (currentCommitCount <= c.storedCommitCount) revert CommitCountNotIncreased();
 
         bytes32 messageHash = keccak256(
             abi.encodePacked(
-                "RepoRoyale flagStale:", tokenId, currentCommitCount, nonce, expiry, block.chainid, address(this)
+                "RepoRoyale flagStale:",
+                tokenId,
+                currentCommitCount,
+                nonce,
+                expiry,
+                msg.sender,
+                block.chainid,
+                address(this)
             )
         );
         _verifyOracleSignature(messageHash, signature);
@@ -351,6 +384,7 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         uint256 newCommitCount,
         uint256 nonce,
         uint256 expiry,
+        uint256 maxFee,
         bytes calldata signature
     ) external nonReentrant {
         if (block.timestamp > expiry) revert SignatureExpired();
@@ -358,6 +392,7 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         if (_ownerOf(tokenId) == address(0)) revert TokenDoesNotExist();
 
         CardData storage c = cards[tokenId];
+        if (!repos[c.repoId].active) revert RepoInactive();
         if (c.flaggedTimestamp == 0) revert CardNotFlagged();
         if (block.timestamp < c.flaggedTimestamp + CLAIM_WINDOW) revert ClaimWindowNotElapsed();
         if (newCommitCount <= c.storedCommitCount) revert CommitCountNotIncreased();
@@ -370,6 +405,7 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
                 newCommitCount,
                 nonce,
                 expiry,
+                msg.sender,
                 block.chainid,
                 address(this)
             )
@@ -391,7 +427,7 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         _transfer(oldOwner, msg.sender, tokenId);
 
         // Interactions: collect fee last (CEI).
-        _collectClawdFee(msg.sender);
+        _checkAndCollectFee(msg.sender, maxFee);
 
         emit CardClaimed(tokenId, oldOwner, msg.sender, newCommitCount, ipfsHash);
     }
@@ -419,8 +455,13 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
         CardData memory c = cards[tokenId];
         RepoData memory r = repos[c.repoId];
 
-        string memory ipfsHex = _bytes32ToHexString(c.metadataIPFSHash);
         string memory originLabel = r.originType == 0 ? "LeftClaw Forged" : "Community Built";
+
+        // On-chain SVG fallback when the IPFS hash hasn't been written yet (card pending generation).
+        // Prevents a freshly-claimed/refreshed card from rendering as a broken IPFS link.
+        string memory imageURI = c.metadataIPFSHash == bytes32(0)
+            ? "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#x1F0CF;</text></svg>"
+            : string.concat("ipfs://", _bytes32ToHexString(c.metadataIPFSHash));
 
         // Built in pieces to dodge stack-too-deep when the optimizer is off.
         string memory header = string.concat(
@@ -428,8 +469,8 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
             r.githubPath,
             '","description":"A dynamic NFT representing ',
             r.githubPath,
-            '","image":"ipfs://',
-            ipfsHex,
+            '","image":"',
+            imageURI,
             '"'
         );
 
@@ -474,9 +515,12 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
     }
 
     /// @dev Pulls CLAWD from `payer`, halves to treasury and dead address. SafeERC20 reverts on failure.
-    function _collectClawdFee(address payer) internal {
+    /// Reverts if the live fee exceeds the caller's `maxFee` (owner front-running protection) or if
+    /// the fee resolves to zero (broken oracle / mint target).
+    function _checkAndCollectFee(address payer, uint256 maxFee) internal {
         uint256 fee = _calcClawdFee();
-        if (fee == 0) return;
+        if (fee == 0) revert InvalidMintTarget();
+        if (fee > maxFee) revert FeeTooHigh();
 
         uint256 toTreasury = fee / 2;
         // Use subtraction so any odd wei flows to the burn side rather than rounding the total.
@@ -510,8 +554,9 @@ contract RepoRoyale is ERC721URIStorage, Ownable2Step, ReentrancyGuard {
                 meanTick--;
             }
         } catch {
-            (, int24 currentTick,,,,,) = IUniswapV3Pool(uniswapPool).slot0();
-            meanTick = int56(currentTick);
+            // No slot0 fallback: spot price is flash-loan manipulable, so a missing observation
+            // history must surface as a hard revert rather than silently switch pricing modes.
+            revert InsufficientTwapHistory();
         }
 
         clawdAmount = _tickToClawdAmount(meanTick, mintTargetUSD);

@@ -39,10 +39,10 @@ contract DeployRepoRoyale is ScaffoldETHDeploy {
             CLAWD, USDC, CLAWD_USDC_POOL, ORACLE_SIGNER_PLACEHOLDER, CLIENT_WALLET, MINT_TARGET_USD, deployer
         );
 
-        // Seed the registry with the launch repos.
-        royale.addRepo(1, "scaffold-eth/scaffold-eth-2", 0); // LeftClaw
-        royale.addRepo(2, "buidlguidl/buidlguidl-client", 0); // LeftClaw
-        royale.addRepo(3, "austintgriffith/eth-hooks", 1); // Organic
+        // NOTE: Do NOT add repos here. The oracle signer is a placeholder at deploy time, so any
+        // repo seeded now would be mintable by anyone who can forge a signature against the
+        // placeholder key. Client must: 1) call acceptOwnership(), 2) call setOracleSigner(realSigner),
+        // 3) then call addRepo(...) for each launch repo.
 
         // Hand the contract over to the client. They must call acceptOwnership() to finalize.
         royale.transferOwnership(CLIENT_WALLET);
